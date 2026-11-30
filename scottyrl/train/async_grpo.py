@@ -292,7 +292,18 @@ class AsyncGRPOTrainer:
         them with whatever happens to be current after rollout work awaits.
         """
         # TODO(student): implement this method.
-        raise NotImplementedError
+        # raise NotImplementedError
+        if task_id not in self.tasks_by_id:
+            raise KeyError(f'no task labeled by {task_id}')
+        task = self.tasks_by_id[task_id]
+        group = await collect_group(policy, task, self.env_factory, self.cfg.group_size, agent_cls=self.agent_cls())
+        sequences, _ = groups_to_batch([group], method="grpo")
+        return GroupResult(
+            task_id=task_id,
+            policy_version=version,
+            sequences=sequences,
+            rewards=[traj.reward for traj in group]
+        )
 
     async def rollout_worker(
         self,
@@ -307,8 +318,11 @@ class AsyncGRPOTrainer:
 
         Do not catch errors here, let them propagate.
         """
-        # TODO(student): implement this method.
-        raise NotImplementedError
+        while True:
+            task_id = next(task_iter)
+            policy, version = self.active_policy()
+            group = await self.generate_group(task_id, policy, version)
+            await results.put(group)
 
     async def collect_fresh_batch(
         self,
@@ -329,7 +343,16 @@ class AsyncGRPOTrainer:
         contribute no sequences.
         """
         # TODO(student): implement this method.
-        raise NotImplementedError
+        # raise NotImplementedError
+        fresh_results = []
+        stats.setdefault("groups_dropped_stale", 0)
+        while len(fresh_results) < self.cfg.groups_per_batch:
+            group = await results.get()
+            if self.version - group.policy_version > self.cfg.max_staleness:
+                stats["groups_dropped_stale"] += 1
+            else:
+                fresh_results.append(group)
+        return fresh_results
 
     async def update(self, batch: list[GroupResult]) -> dict:
         """Run one optimizer step on the training sequences of every group
@@ -345,7 +368,9 @@ class AsyncGRPOTrainer:
         method.
         """
         # TODO(student): implement this method.
-        raise NotImplementedError
+        # raise NotImplementedError
+        sequences = [seq for group in batch for seq in group.sequences]
+        return await self.session.train_step(sequences, self.cfg.loss_fn, self.cfg.lr, self.cfg.grad_clip_norm)
 
     async def evaluate_now(self, policy: TinkerPolicy) -> dict:
         """Evaluate ``policy`` on held-out validation tasks.
@@ -362,7 +387,10 @@ class AsyncGRPOTrainer:
         also calls this method for the step-0 baseline.
         """
         # TODO(student): implement this method.
-        raise NotImplementedError
+        # raise NotImplementedError
+        return await evaluate_policy(
+            policy, self.val_tasks[:self.cfg.eval_tasks], self.env_factory, self.cfg.eval_k, agent_cls=self.agent_cls()
+        )
 
     # ------------------------------------------------------------- driver --
 
@@ -420,5 +448,35 @@ class AsyncGRPOTrainer:
         See the module-level Queue notes and the official task-cancellation
         guidance: https://docs.python.org/3/library/asyncio-task.html#task-cancellation
         """
-        # TODO(student): implement this method.
-        raise NotImplementedError
+        await self.publish_policy(0)
+        results = asyncio.Queue(maxsize=self.cfg.queue_capacity)
+        task_iter = itertools.cycle(self.tasks_by_id)
+        stats = {"train_steps": 0, "groups_consumed": 0, "groups_dropped_stale": 0}
+
+        try:
+            async with asyncio.TaskGroup() as tasks:
+                workers = [
+                    tasks.create_task(self.rollout_worker(results, task_iter))
+                    for _ in range(self.cfg.num_workers)
+                ]
+                for step in range(1, self.cfg.num_steps + 1):
+                    train_stats = dict()
+                    groups = await self.collect_fresh_batch(results, stats)
+                    if any(group.sequences for group in groups):
+                        train_stats.update(await self.update(groups))
+                        await self.publish_policy(self.version + 1)
+                    self.record_training(step, groups, train_stats)
+                    stats["train_steps"] = step
+                    stats["groups_consumed"] += len(groups)
+                    if self.eval_due(step):
+                        policy, version = self.active_policy()
+                        tasks.create_task(self.run_evaluation(policy, version, step))
+
+                for worker in workers:
+                    worker.cancel()
+                await asyncio.gather(*workers, return_exceptions=True)
+            return stats
+        except BaseExceptionGroup as errors:
+            # TaskGroup has already waited for cleanup. Surface the original failure.
+            failure = errors.exceptions[0]
+        raise failure
