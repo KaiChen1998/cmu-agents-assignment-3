@@ -127,6 +127,13 @@ Step 0 of every log holds a baseline evaluation of the untrained model. The prov
 
 Keep the provided run names for the required runs, since grading looks for them. A run name that already has output is rejected so that you cannot overwrite results by accident. Pick a new name for a new experiment, or pass `--set train.resume=true` to continue a crashed run from its last checkpoint.
 
+### Logging to Tensorboard (Optional)
+
+```bash
+/8tssd1/kchenbf/packages/scottyrl-tensorboard/watch.py \
+  runs/p2a_number_search_reinforce.jsonl
+```
+
 ### Logging to Weights & Biases (Optional)
 
 Every run writes its metrics to the JSONL log, and that log is what we grade. We still recommend also logging to [Weights & Biases](https://wandb.ai): it gives you live charts of every metric while a run is going, which makes it much easier to keep an eye on long runs and to compare runs side by side. To enable it, log in once and add `--set train.wandb_project=<project>` to your training command:

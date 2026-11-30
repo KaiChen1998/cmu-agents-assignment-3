@@ -70,6 +70,7 @@ async def main() -> None:
         step_offset=done,
         resume_marker_path=resume_marker_path(cfg),
         session=session,
+        total_steps=done + cfg.num_steps,
     )
 
     trainer = AsyncGRPOTrainer(

@@ -1896,6 +1896,7 @@ dependencies = [
     { name = "pytest" },
     { name = "pyyaml" },
     { name = "tinker" },
+    { name = "tqdm" },
     { name = "transformers" },
     { name = "wandb" },
 ]
@@ -1914,6 +1915,7 @@ requires-dist = [
     { name = "pytest" },
     { name = "pyyaml" },
     { name = "tinker", specifier = "==0.24.0" },
+    { name = "tqdm" },
     { name = "transformers" },
     { name = "wandb" },
 ]

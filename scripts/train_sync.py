@@ -69,6 +69,7 @@ async def main() -> None:
         step_offset=done,
         resume_marker_path=resume_marker_path(train_cfg),
         session=session,
+        total_steps=done + train_cfg.num_steps,
     )
     trainer = SyncTrainer(
         session, make_env_factory(train_cfg.env), train_tasks, val_tasks,

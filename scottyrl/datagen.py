@@ -33,7 +33,8 @@ def extension_suffix(accumulated: list[int], prompt_tokens: list[int]) -> list[i
         extension_suffix([], [1, 2])                 -> [1, 2]  (an empty sequence is a prefix of anything)
     """
     # TODO(student): implement this function.
-    raise NotImplementedError
+    # raise NotImplementedError
+    return prompt_tokens[len(accumulated):] if accumulated == prompt_tokens[:len(accumulated)] else None
 
 
 def stitch_trajectory(traj: Trajectory) -> list[TokenSequence]:
@@ -79,7 +80,35 @@ def stitch_trajectory(traj: Trajectory) -> list[TokenSequence]:
     Returns: list of TokenSequence (possibly empty).
     """
     # TODO(student): implement this function.
-    raise NotImplementedError
+    # raise NotImplementedError
+    ans_token_seq = []
+    accumulate_tokens, accumulate_mask, accumulatd_logprobs = [], [], []
+    for call in traj.calls:
+        if extension_suffix(accumulate_tokens, call.prompt_tokens) is None:
+            if len(accumulate_tokens) >= 2 and any(accumulate_mask[1:]):
+                ans_token_seq.append(
+                    TokenSequence(
+                        tokens=accumulate_tokens,
+                        mask=accumulate_mask[1:],
+                        logprobs=accumulatd_logprobs[1:],
+                        advantages=[0.0] * (len(accumulate_tokens) - 1),
+                    )
+                )
+            accumulate_tokens, accumulate_mask, accumulatd_logprobs = [], [], []
+        len_observation, len_completion = len(call.prompt_tokens) - len(accumulate_tokens), len(call.completion_tokens)
+        accumulate_tokens = call.prompt_tokens + call.completion_tokens
+        accumulate_mask += [0] * len_observation + [1] * len_completion
+        accumulatd_logprobs += [0.0] * len_observation + call.completion_logprobs
+    if len(accumulate_tokens) >= 2 and any(accumulate_mask[1:]):
+        ans_token_seq.append(
+            TokenSequence(
+                tokens=accumulate_tokens,
+                mask=accumulate_mask[1:],
+                logprobs=accumulatd_logprobs[1:],
+                advantages=[0.0] * (len(accumulate_tokens) - 1),
+            )
+        )
+    return ans_token_seq
 
 
 def trajectory_to_training_sequences(traj: Trajectory, advantage: float) -> list[TokenSequence]:
@@ -89,4 +118,8 @@ def trajectory_to_training_sequences(traj: Trajectory, advantage: float) -> list
     in an episode share the episode-level advantage.)
     """
     # TODO(student): implement this function.
-    raise NotImplementedError
+    # raise NotImplementedError
+    token_seq_list = stitch_trajectory(traj)
+    for seq in token_seq_list:
+        seq.advantages = [advantage if bit == 1 else 0.0 for bit in seq.mask]
+    return token_seq_list

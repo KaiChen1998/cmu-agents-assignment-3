@@ -7,6 +7,7 @@ trainers.
 from __future__ import annotations
 
 import asyncio  # noqa: F401  (student dependency)
+from statistics import mean
 from typing import Callable
 
 from scottyrl.advantages import compute_group_advantages  # noqa: F401  (student dependency)
@@ -36,8 +37,8 @@ async def collect_group(
 
     Returns: `group_size` trajectories, in rollout order.
     """
-    # TODO(student): implement this function.
-    raise NotImplementedError
+    rollout_inputs = [(agent_cls(policy), env_factory(task)) for _ in range(group_size)]
+    return await asyncio.gather(*(run_episode(agent, env) for agent, env in rollout_inputs))
 
 
 def groups_to_batch(
@@ -66,4 +67,25 @@ def groups_to_batch(
         "num_action_tokens"       total mask==1 positions in the batch
     """
     # TODO(student): implement this function.
-    raise NotImplementedError
+    # raise NotImplementedError
+    num_valid_groups = 0
+    sequences, all_rewards = [], []
+    for group in groups:
+        group_reward = [traj.reward for traj in group]
+        all_rewards += group_reward
+        advantages = compute_group_advantages(group_reward, method=method)
+        if advantages is not None:
+            num_valid_groups += 1
+            for traj, advantage in zip(group, advantages):
+                sequences += trajectory_to_training_sequences(traj, advantage)
+    num_groups = len(groups)
+    num_degenerate_groups = num_groups - num_valid_groups
+    stats = dict(
+        num_groups=num_groups,
+        num_degenerate_groups=num_degenerate_groups,
+        frac_degenerate_groups=num_degenerate_groups / num_groups if num_groups else 0.0,
+        mean_reward=mean(all_rewards) if all_rewards else 0.0,
+        num_sequences=len(sequences),
+        num_action_tokens=sum(seq.num_action_tokens for seq in sequences)
+    )
+    return sequences, stats

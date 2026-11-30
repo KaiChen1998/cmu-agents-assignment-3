@@ -14,6 +14,7 @@ dependencies = [
     # transformers needs jinja2 to render chat templates.
     "jinja2",
     "wandb",
+    "tqdm",
     # scripts/export_checkpoint.py: uploads the Part 5 adapter to the Hub.
     "huggingface_hub",
     # scripts/export_checkpoint.py downloads the checkpoint archive and

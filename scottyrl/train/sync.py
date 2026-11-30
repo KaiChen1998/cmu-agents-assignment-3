@@ -167,7 +167,10 @@ class SyncTrainer:
         Returns: list of groups - one group (list of Trajectory) per sampled task.
         """
         # TODO(student): implement this method.
-        raise NotImplementedError
+        # raise NotImplementedError
+        tasks = self.rng.sample(self.train_tasks, k=self.cfg.tasks_per_batch)
+        rollouts = [(policy, task, self.env_factory, self.cfg.group_size, self.agent_cls()) for task in tasks]
+        return await asyncio.gather(*(collect_group(*rollout) for rollout in rollouts))
 
     def build_batch(
         self, groups: list[list[Trajectory]]
@@ -180,7 +183,7 @@ class SyncTrainer:
         `record_training`, which merges `stats` into the step's record.
         """
         # TODO(student): implement this method.
-        raise NotImplementedError
+        return groups_to_batch(groups, self.cfg.algo)
 
     async def update(self, seqs: list[TokenSequence]) -> dict:
         """Run one optimizer step on `seqs` through the session:
@@ -191,7 +194,8 @@ class SyncTrainer:
         here.
         """
         # TODO(student): implement this method.
-        raise NotImplementedError
+        # raise NotImplementedError
+        return await self.session.train_step(seqs, self.cfg.loss_fn, self.cfg.lr, self.cfg.grad_clip_norm)
 
     async def evaluate_now(self, policy) -> dict:
         """Held-out evaluation of `policy`: the first cfg.eval_tasks
@@ -203,7 +207,10 @@ class SyncTrainer:
         entry script also calls this method for the step-0 baseline.
         """
         # TODO(student): implement this method.
-        raise NotImplementedError
+        # raise NotImplementedError
+        return await evaluate_policy(
+            policy, self.val_tasks[:self.cfg.eval_tasks], self.env_factory, self.cfg.eval_k, agent_cls=self.agent_cls()
+        )
 
     # ------------------------------------------------------------- driver --
 
@@ -238,4 +245,20 @@ class SyncTrainer:
             handle the periodic evaluations.
         """
         # TODO(student): implement this method.
-        raise NotImplementedError
+        # raise NotImplementedError
+        sampling_client = await self.session.new_sampling_client("step_000000")
+        policy = self.make_policy(sampling_client)
+        for step in range(1, self.cfg.num_steps + 1):
+            groups = await self.collect_batch(policy)
+            sequences, data_stats = self.build_batch(groups)
+            if sequences:
+                train_stats = await self.update(sequences)
+                sampling_client = await self.session.new_sampling_client(f"step_{step:06d}")
+                policy = self.make_policy(sampling_client)
+            else:
+                train_stats = {}
+            self.record_training(step, groups, sequences, data_stats, train_stats)
+
+            if self.eval_due(step):
+                eval_stats = await self.evaluate_now(policy)
+                self.record_evaluation(step, eval_stats)

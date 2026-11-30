@@ -46,6 +46,8 @@ import shutil
 import time
 from pathlib import Path
 
+from tqdm import tqdm
+
 from scottyrl.types import TokenSequence
 
 
@@ -76,6 +78,8 @@ class MetricsLogger:
     a checkpoint's iteration is on record. `resume_marker_path` lets a
     resumed run continue its wandb run (rewound to the offset); both wandb
     arguments are ignored when wandb is not enabled.
+
+    `total_steps` enables terminal progress using the absolute step count.
 
     Every training record also gets timing metrics for the interval since
     the previous training record (see "Timing Metrics" in ASSIGNMENT.md):
@@ -109,6 +113,7 @@ class MetricsLogger:
         step_offset: int = 0,
         resume_marker_path: str | Path | None = None,
         session=None,
+        total_steps: int | None = None,
     ):
         # Iterations a previous process finished before this one started. The
         # trainers count from 1, so adding this keeps logged step numbers
@@ -161,6 +166,13 @@ class MetricsLogger:
                             json.dump({**marker, "wandb_run_id": self._wandb.id}, f)
             except Exception as e:  # missing package, no API key, offline, ...
                 print(f"[metrics] wandb disabled ({e!r}); logging to jsonl only")
+
+        self._progress = None
+        if total_steps is not None:
+            self._progress = tqdm(
+                total=total_steps, initial=step_offset, desc="Training",
+                unit="step", dynamic_ncols=True, disable=None,
+            )
 
     @staticmethod
     def _wandb_resume(wandb, project, run_name, config, run_id, step_offset):
@@ -306,7 +318,13 @@ class MetricsLogger:
         for key in sorted(metrics):
             value = metrics[key]
             parts.append(f"{key} {value:.4g}" if isinstance(value, float) else f"{key} {value}")
-        print(" | ".join(parts))
+        message = " | ".join(parts)
+        if self._progress is None:
+            print(message)
+        else:
+            self._progress.write(message)
+            if training_record and step > self._progress.n:
+                self._progress.update(step - self._progress.n)
 
     def _write_trajectories(self, step: int, training_record: bool) -> None:
         """Drain buffered episodes to `<trajectory_dir>/step_<n>/`.
@@ -390,7 +408,12 @@ class MetricsLogger:
             print(f"[metrics] trajectory logging failed (non-fatal): {e!r}")
 
     def close(self) -> None:
-        """Close the log file and finish the wandb run. Never raises."""
+        """Close the terminal progress, log file and wandb run. Never raises."""
+        if self._progress is not None:
+            try:
+                self._progress.close()
+            except Exception as e:
+                print(f"[metrics] could not close progress bar (non-fatal): {e!r}")
         if self._f:
             try:
                 self._f.close()
