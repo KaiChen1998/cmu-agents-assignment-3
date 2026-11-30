@@ -3,7 +3,7 @@
 # of 2; the ppo loss keeps the clipped importance weights. Compare with the
 # noiw run, which only changes the loss.
 model:
-  base_model: Qwen/Qwen3.5-4B
+  base_model: /8tssd1/kchenbf/models/Qwen3.5-4B/
   chat_template: scottyrl/chat_templates/qwen3_5.jinja
   enable_thinking: false      # Number Search: answer directly, no reasoning block
   preserve_thinking_history: true

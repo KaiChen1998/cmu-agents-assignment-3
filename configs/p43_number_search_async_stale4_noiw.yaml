@@ -3,7 +3,7 @@
 # and the cross_entropy loss, which weights tokens by the advantage alone and
 # applies no importance ratio (see tinker_adapter.to_tinker_datum).
 model:
-  base_model: Qwen/Qwen3.5-4B
+  base_model: /8tssd1/kchenbf/models/Qwen3.5-4B/
   chat_template: scottyrl/chat_templates/qwen3_5.jinja
   enable_thinking: false      # Number Search: answer directly, no reasoning block
   preserve_thinking_history: true

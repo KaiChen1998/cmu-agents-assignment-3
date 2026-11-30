@@ -54,9 +54,9 @@ def paragraph(fig, y, content):
              fontsize=10.1, color=INK, linespacing=1.43)
 
 
-def page(title, page_number, source):
+def page(title, page_number, source, *, part="3"):
     fig = plt.figure(figsize=(8.5, 11), facecolor="white")
-    fig.text(0.09, 0.947, "PART 3  /  NUMBER SEARCH", color=MUTED, fontsize=10, weight="bold")
+    fig.text(0.09, 0.947, f"PART {part}  /  NUMBER SEARCH", color=MUTED, fontsize=10, weight="bold")
     fig.text(0.09, 0.904, title, color=INK, fontsize=23, weight="bold")
     fig.add_artist(Line2D([0.09, 0.92], [0.064, 0.064], transform=fig.transFigure,
                           color=GRID, linewidth=0.8))
