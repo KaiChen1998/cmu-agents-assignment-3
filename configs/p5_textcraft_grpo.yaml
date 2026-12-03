@@ -4,7 +4,7 @@
 # Run it unchanged with scripts/train_async.py: Part 5 is a single hero run
 # with this configuration (see ASSIGNMENT.md).
 model:
-  base_model: Qwen/Qwen3.5-4B
+  base_model: /8tssd1/kchenbf/models/Qwen3.5-4B/
   chat_template: scottyrl/chat_templates/qwen3_5.jinja
   enable_thinking: true       # TextCraft: let the model plan before each tool call
   preserve_thinking_history: true

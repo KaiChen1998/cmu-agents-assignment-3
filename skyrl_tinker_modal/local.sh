@@ -16,6 +16,41 @@ model_dir=${SCOTTYRL_MODEL_DIR:-/8tssd1/kchenbf/models/Qwen3.5-4B}
 tinker_port=${SKYRL_LOCAL_PORT:-9000}
 eval_port=${SKYRL_LOCAL_EVAL_PORT:-8000}
 
+start_local_postgres() {
+    local profile_state=$1
+    local pg_bin=$packages_dir/scottyrl-postgresql/bin
+    local state_hash
+    state_hash=$(printf '%s' "$profile_state" | sha256sum)
+    local pg_dir=${SKYRL_LOCAL_PG_ROOT:-/var/tmp/scottyrl-$(id -u)}/${state_hash:0:12}
+    local socket_dir=$pg_dir/socket
+    pg_state=$pg_dir/data
+    pg_ctl=$pg_bin/pg_ctl
+
+    if [[ ! -x $pg_ctl ]]; then
+        printf 'PostgreSQL binaries are missing in %s\n' "$pg_bin" >&2
+        return 1
+    fi
+    install -d -m 700 -- "$pg_dir" "$socket_dir"
+    exec {pg_lock}>"$pg_dir/launcher.lock"
+    if ! flock -n "$pg_lock"; then
+        printf 'A local server is already using %s\n' "$pg_dir" >&2
+        return 1
+    fi
+
+    if [[ ! -f $pg_state/PG_VERSION ]]; then
+        "$pg_bin/initdb" -D "$pg_state" --locale=C --encoding=UTF8 \
+            --auth-local=peer --auth-host=reject --no-instructions {pg_lock}>&-
+    fi
+    if ! "$pg_ctl" -D "$pg_state" status >/dev/null; then
+        "$pg_ctl" -D "$pg_state" -l "$pg_dir/postgresql.log" -w \
+            -o "-h '' -k '$socket_dir' -c unix_socket_permissions=0700" start {pg_lock}>&-
+        trap '"$pg_ctl" -D "$pg_state" -m fast -w stop >/dev/null' EXIT
+    fi
+    database_url="postgresql://$(id -un)@/postgres?host=$socket_dir"
+    container+=(--bind "$socket_dir")
+    printf 'SkyRL database logs: %s/postgresql.log\n' "$pg_dir"
+}
+
 usage() {
     cat <<'EOF'
 Usage: local.sh setup | check | client <uv-run arguments...>
@@ -171,10 +206,30 @@ print(json.dumps(local_backend_config(sys.argv[1])))' "$profile")
         mkdir -p "$profile_state"/{checkpoints,database}
         profile_state=$(realpath -- "$profile_state")
         container+=(--bind "$profile_state")
-        exec "${container[@]}" "$image" "$uv" run --no-sync --extra tinker --extra megatron \
-            -m skyrl.tinker.api --host 127.0.0.1 --port "$tinker_port" --backend megatron \
-            --base-model "$base_model" --checkpoints-base "$profile_state/checkpoints" \
-            --database-url "sqlite:///$profile_state/database/tinker.db" --backend-config "$settings"
+        database_url="sqlite:///$profile_state/database/tinker.db"
+        db_backend=${SKYRL_LOCAL_DB_BACKEND:-}
+        session_args=()
+        if [[ $profile == textcraft ]]; then
+            db_backend=${db_backend:-postgresql}
+            # Keep the model loaded through transient gaps in client heartbeats.
+            session_args=(--session-timeout-sec 900)
+        fi
+        db_backend=${db_backend:-sqlite}
+        case $db_backend in
+            sqlite) ;;
+            postgresql) start_local_postgres "$profile_state" ;;
+            *) printf 'SKYRL_LOCAL_DB_BACKEND must be sqlite or postgresql\n' >&2; exit 2 ;;
+        esac
+        printf 'SkyRL %s database backend: %s\n' "$profile" "$db_backend"
+        launch=("${container[@]}" "$image" "$uv" run --no-sync --extra tinker --extra megatron
+            -m skyrl.tinker.api --host 127.0.0.1 --port "$tinker_port" --backend megatron
+            --base-model "$base_model" --checkpoints-base "$profile_state/checkpoints"
+            --database-url "$database_url" --backend-config "$settings" "${session_args[@]}")
+        if [[ $db_backend == postgresql ]]; then
+            "${launch[@]}" {pg_lock}>&-
+        else
+            exec "${launch[@]}"
+        fi
         ;;
     eval-server)
         adapter_options=()
